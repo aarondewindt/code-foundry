@@ -13,7 +13,7 @@ gh --version
 curl --noproxy '*' --fail --max-time 10 "$OLLAMA_HOST/api/version"
 ```
 
-See the [research and smoke test](docs/opencode-workflow-research.md) for the candidate V2 Ollama settings and observed behavior. Keep credentials outside version control.
+Use the [shared profile setup](opencode/README.md) to activate Code Foundry from an approved checkout. See the [disposable-project verification](examples/README.md) for a live tool run and the [research findings](docs/opencode-workflow-research.md) for the decisions behind the profile.
 
 ## Repository layout
 
@@ -24,4 +24,4 @@ See the [research and smoke test](docs/opencode-workflow-research.md) for the ca
 
 ## Roadmap
 
-This change covers [#13](https://github.com/aarondewindt/code-foundry/issues/13) and [#14](https://github.com/aarondewindt/code-foundry/issues/14). The next phases are [reusable environment and activation](https://github.com/aarondewindt/code-foundry/issues/15), [one-ticket workflow](https://github.com/aarondewindt/code-foundry/issues/16), [sequential issue processing](https://github.com/aarondewindt/code-foundry/issues/17), [disposable-project acceptance](https://github.com/aarondewindt/code-foundry/issues/18) and [separately approved Vela integration](https://github.com/aarondewindt/code-foundry/issues/19).
+[The repository reset](https://github.com/aarondewindt/code-foundry/issues/13) and [workflow research](https://github.com/aarondewindt/code-foundry/issues/14) established the baseline for [the reusable environment](https://github.com/aarondewindt/code-foundry/issues/15). The next phases are [one-ticket workflow](https://github.com/aarondewindt/code-foundry/issues/16), [sequential issue processing](https://github.com/aarondewindt/code-foundry/issues/17), [disposable-project acceptance](https://github.com/aarondewindt/code-foundry/issues/18) and [separately approved Vela integration](https://github.com/aarondewindt/code-foundry/issues/19).

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "ollama": {
+      "settings": { "baseURL": "{env:OLLAMA_HOST}/v1" }
+    }
+  },
+  "model": "{env:CODE_FOUNDRY_MODEL}",
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "ollama", "effect": "allow" }
+  ]
+}
