@@ -101,6 +101,19 @@ CF_INTEGRATION_IMAGES=/absolute/path/reviewed-images.tar yarn test:integration
 CF_INTEGRATION_IMAGES=/absolute/path/reviewed-images.tar yarn check:integration
 ```
 
+Use `yarn test:integration --review` with the same reviewed-image archive to
+exercise the representative acceptance fixture. It routes the CLI through a
+local GitHub read stub, first with an open blocker and then with the blocker
+closed. The same task then goes through supervisor interruption, recovery,
+takeover, validation, review, correction, accepted re-review and explicit
+cleanup. The second task remains running its own private database for comparison.
+The private `execution.json` includes the review packages, execution history,
+cleanup results and events. Review decisions are fixture-authored. See the
+[representative acceptance report](experiments/representative-acceptance.md)
+for completed runs and remaining acceptance work. The focused `--cleanup`
+mode runs the same review and cleanup assertions after a fresh execution,
+skipping the interruption and takeover sequence.
+
 Alternatively pass `--images /absolute/path/reviewed-images.tar`. Missing images
 are an error, not a skipped test. Loading an archive never changes the reviewed
 pins. Rebuilding the existing recipes does not guarantee identical image IDs;
@@ -132,8 +145,9 @@ The VM has two vCPUs, 3 GiB RAM, a 64 MiB translation cache and a disposable
 24 GiB virtual disk. These development VM budgets reduce pressure on the editor's
 host; worker cgroup limits remain unchanged. Software
 emulation is slower than native execution; first-use package installation also
-costs time. The guest defaults to 1,800 seconds for smoke and 2,400 seconds for
-full integration, including takeover and resume. GNU timeout enforces the
+costs time. The guest defaults to 1,800 seconds for smoke, 2,400 seconds for
+full integration, and 3,000 seconds for representative acceptance with
+review and cleanup. GNU timeout enforces the
 lifetime if the controller crashes. `--timeout` accepts 60–3,600 seconds.
 Boot, package setup, smoke, Docker calls and environment integration have separate
 finite deadlines. These do not relax the worker's existing security/resource
@@ -176,9 +190,9 @@ bounds guest execution, and stale run directories are never automatically delete
 or treated as ownership of a running process.
 
 The environment manager still retains task resources on preparation failure.
-Discarding an explicitly disposable test VM afterward is fixture teardown, not
-the production cleanup feature reserved for #10. Existing retained host fixtures
-are never inspected or deleted by this harness.
+The acceptance fixture invokes task cleanup explicitly inside the VM. The VM
+teardown separately discards the remaining guest disk. Existing retained host
+fixtures are outside the harness.
 
 ## Remaining host acceptance
 

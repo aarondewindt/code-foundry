@@ -8,7 +8,8 @@
   "containerEnv": { "OLLAMA_HOST": "http://host.docker.internal:11434" },
   "mounts": [
     "source=code-foundry-yarn-cache,target=/home/node/.cache/yarn,type=volume",
-    "source=code-foundry-node-gyp-cache,target=/home/node/.cache/node-gyp,type=volume"
+    "source=code-foundry-node-gyp-cache,target=/home/node/.cache/node-gyp,type=volume",
+    "source=${localEnv:HOME}/.code-foundry-codex,target=/home/node/.codex,type=bind"
   ],
   "postCreateCommand": "yarn install --immutable",
   "customizations": {
@@ -16,7 +17,8 @@
       "extensions": [
         "dbaeumer.vscode-eslint",
         "esbenp.prettier-vscode",
-        "vitest.explorer"
+        "vitest.explorer",
+        "openai.chatgpt"
       ],
       "settings": {
         "editor.defaultFormatter": "esbenp.prettier-vscode",

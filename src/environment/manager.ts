@@ -194,6 +194,7 @@ export class EnvironmentManager {
     }
   }
   check(environment: Environment): { ready: true; worktree: string } {
+    if (environment.cleanup) throw new Error('Environment cleanup has started');
     if (environment.profileHash !== profileIdentity())
       throw new Error('Runtime profile changed; renewed verification required');
     const info = lstatSync(environment.root);

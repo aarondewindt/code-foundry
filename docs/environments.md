@@ -49,6 +49,39 @@ there is no automatic repair, deletion, reset or cleanup. In particular, a faile
 initialization with an existing data directory and no completion marker refuses
 restart instead of guessing whether the restore committed.
 
+## Inspect and clean up retained resources
+
+```sh
+node dist/cli.js inspect-environment TASK_ID --db /private/state.sqlite
+node dist/cli.js cleanup-environment TASK_ID --db /private/state.sqlite
+```
+
+Inspection reports the worktree and branch, Git changes and local commit IDs,
+allocated disk bytes for the task filesystem, database identities, namespace
+ports, and the supervisor's ownership records. Git inspection requires an idle
+supervisor. The database volume and supervisor artifact storage are outside the
+reported task filesystem usage.
+
+Cleanup requires an inactive task whose latest candidate has an accepted review
+tied to its retained snapshot. Save any work you want to keep and return the
+worktree and index to the recorded base before invoking cleanup. The command
+refuses local commits, tracked, untracked or ignored changes, and unexpected
+top-level task files. Finish any host-side editing or inspection session before
+running it. Generated task-local outputs and the private database volume are
+removed along with the worktree and its independent Git store. The disposable
+PostgreSQL cluster includes its own synthetic seed database.
+
+Cleanup checks the database and readiness container IDs and volume identity
+against the private provisioning manifest and the execution's Docker daemon.
+Each retained execution container must match a finished attempt's recorded ID,
+the task owner and the reviewed worker image. Running containers and unrecognized
+task containers cause cleanup to stop.
+SQLite records durable runtime, filesystem and completion stages. Repeat the
+same command after an interruption to continue from the recorded stage. The
+manifest, review snapshots, execution artifacts and event history remain available
+after cleanup. The shared inputs, source checkout, and operator-managed model
+gateway are outside the cleanup scope.
+
 ## Git and host paths
 
 The supervisor resolves and records `HEAD^{commit}`. It uses `git clone --bare

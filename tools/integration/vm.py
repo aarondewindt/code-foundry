@@ -226,8 +226,9 @@ def run(args):
     directory = Path(tempfile.mkdtemp(prefix='integration-', dir=ROOT / 'scratch'))
     print(f'Integration reports: {directory}', flush=True)
     started = time.monotonic()
-    review = getattr(args, 'review', False)
-    report = {'complete': False, 'mode': 'smoke' if args.smoke else 'review' if review else 'environment',
+    cleanup = getattr(args, 'cleanup', False)
+    review = getattr(args, 'review', False) or cleanup
+    report = {'complete': False, 'mode': 'smoke' if args.smoke else 'cleanup' if cleanup else 'review' if review else 'environment',
               'startedAt': datetime.now(timezone.utc).isoformat(),
               'scope': 'Disposable guest evidence, not Ubuntu host or Vela acceptance',
               'vmStopped': False, 'diskRemoved': False}
@@ -320,10 +321,16 @@ def run(args):
             with payload.open('rb') as source:
                 guest.command('mkdir /home/cf/code-foundry && tar xzf - -C /home/cf/code-foundry', input_file=source, seconds=180)
             payload.unlink()
-            print('Running restricted synthetic review workflow' if review else 'Preparing two real restricted synthetic environments', flush=True)
+            if cleanup:
+                print('Running representative intake, review and cleanup workflow', flush=True)
+            elif review:
+                print('Running representative intake, recovery, review and cleanup workflow', flush=True)
+            else:
+                print('Preparing two real restricted synthetic environments', flush=True)
             checkpoint('environment')
-            mode = '1' if review else '0'
-            guest.command(f'cd /home/cf/code-foundry && CF_REVIEW_FIXTURE={mode} PATH=/opt/node/bin:/usr/bin:/bin timeout --kill-after=5s 1550s node --import tsx test/integration/environment.ts', seconds=1560)
+            mode = 'cleanup' if cleanup else '1' if review else '0'
+            fixture_seconds = 2000 if review else 1550
+            guest.command(f'cd /home/cf/code-foundry && CF_REVIEW_FIXTURE={mode} PATH=/opt/node/bin:/usr/bin:/bin timeout --kill-after=5s {fixture_seconds}s node --import tsx test/integration/environment.ts', seconds=fixture_seconds + 10)
             with (directory / 'environment.json').open('wb') as output:
                 guest.command('cat /home/cf/environment-report.json', output_file=output)
             environment = json.loads((directory / 'environment.json').read_text())
@@ -381,13 +388,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--smoke', action='store_true', help='No approved image archive or real model needed')
-    mode.add_argument('--review', action='store_true', help='Verify independent review and correction in one restricted synthetic environment')
+    mode.add_argument('--review', action='store_true', help='Verify representative CLI intake, recovery, review and explicit cleanup')
+    mode.add_argument('--cleanup', action='store_true', help='Verify correction and cleanup without the interruption sequence')
     parser.add_argument('--images', default=os.environ.get('CF_INTEGRATION_IMAGES'), help='Absolute Docker save archive containing both existing approved image IDs')
     parser.add_argument('--keep-artifacts', action='store_true', help='Keep stopped disposable guest disk for diagnosis')
     parser.add_argument('--timeout', type=int, help='Guest lifetime in seconds (60..3600), independently enforced by timeout')
     args = parser.parse_args()
     if args.timeout is None:
-        args.timeout = 1800 if args.smoke else 2400
+        args.timeout = 1800 if args.smoke else 3000 if args.review or args.cleanup else 2400
     if not 60 <= args.timeout <= 3600:
         parser.error('--timeout must be between 60 and 3600 seconds')
     os.umask(0o077)

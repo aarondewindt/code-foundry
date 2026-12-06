@@ -79,8 +79,9 @@ operator-selected review. A future reviewer backend can use these fields to
 resolve its interface and enforce its scope and budget. Current commands make
 no reviewer API calls.
 
-The representative verification mode uses a restricted disposable environment,
-the pinned OpenCode binary and scripted model responses.
+The representative verification mode runs CLI intake, recovery, review,
+correction and cleanup in a restricted disposable VM. It uses the pinned
+OpenCode binary, scripted model responses and fixture-authored review decisions.
 
 ```sh
 CF_INTEGRATION_IMAGES=/workspaces/code-foundry/scratch/reviewed-images.tar yarn test:integration --review

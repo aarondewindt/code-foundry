@@ -2,7 +2,11 @@ import { reviewPackage } from '../review/package.js';
 import { parseReview } from '../review/findings.js';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { EnvironmentManager } from '../environment/manager.js';
-import { ExecutionLockUnavailable } from '../execution/lock.js';
+import {
+  cleanupEnvironment,
+  inspectEnvironment,
+} from '../environment/retention.js';
+import { executionLock, ExecutionLockUnavailable } from '../execution/lock.js';
 import { resourcePressure } from '../execution/resources.js';
 import {
   ExecutionController,
@@ -36,6 +40,8 @@ export const queueUsage = `Queue commands (JSON output):
   logs <attempt-id>             List private stdout and stderr artifact paths
   execution <attempt-id>        Inspect durable execution evidence
   environment <id>
+  inspect-environment <id>      Show retained resource identities and worktree usage
+  cleanup-environment <id>      Explicitly remove an accepted, clean environment
   environment-owner <id>       Supervisor-only recovery token
   readiness <id>
   recover-environment <id> --attempt <id> --token <token>
@@ -91,6 +97,8 @@ export async function queueCommand(args: string[]): Promise<unknown> {
     execution: [],
     logs: [],
     environment: [],
+    'inspect-environment': [],
+    'cleanup-environment': [],
     'environment-owner': [],
     readiness: [],
     'recover-environment': ['attempt', 'token'],
@@ -250,10 +258,19 @@ export async function queueCommand(args: string[]): Promise<unknown> {
         return store.environmentOwner(subject!);
       case 'environment':
         return store.environment(subject!);
+      case 'inspect-environment':
+        return inspectEnvironment(manager, subject!);
+      case 'cleanup-environment':
+        return cleanupEnvironment(manager, subject!);
       case 'readiness': {
-        const environment = store.environment(subject!);
-        if (!environment) throw new Error('No environment reserved');
-        return manager.check(environment);
+        const unlock = executionLock(store.path);
+        try {
+          const environment = store.environment(subject!);
+          if (!environment) throw new Error('No environment reserved');
+          return manager.check(environment);
+        } finally {
+          unlock();
+        }
       }
       case 'recover-environment': {
         if (!values.attempt || !values.token)

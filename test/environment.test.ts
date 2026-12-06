@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   mkdirSync,
@@ -14,6 +15,10 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { prepareGit, verifyGit } from '../src/environment/git.js';
+import {
+  cleanupEnvironment,
+  inspectEnvironment,
+} from '../src/environment/retention.js';
 import { EnvironmentManager } from '../src/environment/manager.js';
 import {
   DockerRuntime,
@@ -565,4 +570,161 @@ describe('supervisor service identity and schema migration', () => {
     expect(upgraded.events(task.id)).toHaveLength(1);
     expect(upgraded.environment(task.id)).toBeNull();
   });
+});
+
+it('protects review and worktree state and resumes cleanup from SQLite after partial runtime deletion', () => {
+  const f = fixture();
+  const worker = 'a'.repeat(64);
+  const database = 'b'.repeat(64);
+  const execution = 'c'.repeat(64);
+  const unknown = 'd'.repeat(64);
+  const containers = new Set([worker, database, execution]);
+  let owner: string;
+  let executionRunning = true;
+  let volume = true;
+  let failedOnce = false;
+  class Runtime extends DockerRuntime {
+    constructor() {
+      super((program, args) => {
+        if (program !== 'docker') throw new Error('Unexpected program');
+        switch (args[0]) {
+          case 'info':
+            return 'fixture-daemon';
+          case 'ps':
+            return [...containers].join('\n');
+          case 'inspect':
+            return args.at(-1) === execution
+              ? [execution, owner, f.config.workerImage, executionRunning].join(
+                  '|',
+                )
+              : 'false';
+          case 'stop':
+            return '';
+          case 'volume':
+            if (args[1] === 'ls') return volume ? 'owned-volume' : '';
+            if (args[1] === 'rm' && args[2] === 'owned-volume') {
+              volume = false;
+              return '';
+            }
+            break;
+          case 'rm':
+            if (args[1] === database && !failedOnce) {
+              failedOnce = true;
+              throw new Error('Injected container deletion failure');
+            }
+            if (containers.delete(args[1]!)) return '';
+            break;
+        }
+        throw new Error('Unexpected Docker operation');
+      });
+    }
+    override preflight() {}
+    override gatewayIdentity() {
+      return 'fixture-gateway';
+    }
+    override database(env: Environment) {
+      owner = env.owner;
+      env.resources.databaseId = database;
+      env.resources.workerId = worker;
+      env.resources.volumeName = 'owned-volume';
+    }
+    override probe() {}
+    override readiness() {}
+    override verifyContainer() {}
+    override verifyVolume() {}
+  }
+  const task = f.store.enqueue(f.issue(), f.project, 'fixture');
+  const runtime = new Runtime();
+  const manager = new EnvironmentManager(f.store, f.path, runtime);
+  const env = manager.prepare(task.id, f.issue(), f.config);
+  if ('blocked' in env) throw new Error('Fixture preparation blocked');
+  const artifacts = join(f.root, 'private/artifacts');
+  mkdirSync(artifacts);
+  const raw = '{}';
+  writeFileSync(join(artifacts, 'review-snapshot.stdout'), raw);
+  const reviewSha256 = createHash('sha256').update(raw).digest('hex');
+  const record = {
+    artifacts,
+    reviewSha256,
+    dockerDaemon: 'fixture-daemon',
+    containers: [execution],
+  };
+  const claim = f.store.claim(task.id, f.issue(), ({ attemptId }) => ({
+    ...record,
+    attemptId,
+  }));
+  if ('blocked' in claim) throw new Error('Fixture execution blocked');
+  expect(() => cleanupEnvironment(manager, task.id)).toThrow('inactive');
+  const finished = {
+    ...record,
+    attemptId: claim.attemptId,
+    finishedAt: new Date().toISOString(),
+  };
+  f.store.finishExecution(
+    task.id,
+    claim,
+    'candidate-ready',
+    'fixture',
+    finished,
+  );
+  expect(() => cleanupEnvironment(manager, task.id)).toThrow(
+    'independently accepted',
+  );
+  f.store.recordReview(task.id, {
+    attemptId: claim.attemptId,
+    candidateSha256: reviewSha256,
+    reviewer: 'fixture reviewer',
+    decision: 'accepted',
+    summary: 'accepted',
+    findings: [],
+  });
+  const config = join(env.root, 'store.git/config');
+  const originalConfig = readFileSync(config, 'utf8');
+  writeFileSync(config, originalConfig + '[core]\n\tfsmonitor = /unexpected\n');
+  expect(() => inspectEnvironment(manager, task.id)).toThrow('configuration');
+  writeFileSync(config, originalConfig);
+  const file = join(env.worktree, 'fixture.txt');
+  f.git(
+    '-C',
+    env.worktree,
+    'update-index',
+    '--assume-unchanged',
+    'fixture.txt',
+  );
+  writeFileSync(file, 'Protect these edits');
+  expect(inspectEnvironment(manager, task.id).git?.changes).toEqual([
+    expect.stringMatching(/^1 \.M .* fixture\.txt$/),
+  ]);
+  expect(() => cleanupEnvironment(manager, task.id)).toThrow(
+    'worktree changes',
+  );
+  writeFileSync(file, 'committed\n');
+  containers.add(unknown);
+  expect(() => cleanupEnvironment(manager, task.id)).toThrow(
+    'Unexpected task containers',
+  );
+  containers.delete(unknown);
+  expect(() => cleanupEnvironment(manager, task.id)).toThrow(
+    'termination unverified',
+  );
+  executionRunning = false;
+  expect(() => cleanupEnvironment(manager, task.id)).toThrow('Injected');
+  expect(f.store.environment(task.id)?.cleanup).toBe('runtime');
+  expect(containers).toEqual(new Set([database]));
+  const reopened = new QueueStore(f.path);
+  stores.push(reopened);
+  const restarted = new EnvironmentManager(reopened, f.path, runtime);
+  expect(cleanupEnvironment(restarted, task.id)).toEqual({ cleaned: true });
+  expect(cleanupEnvironment(restarted, task.id)).toEqual({ cleaned: true });
+  expect(containers.size).toBe(0);
+  expect(volume).toBe(false);
+  expect(existsSync(env.root)).toBe(false);
+  expect(inspectEnvironment(restarted, task.id).cleanup).toBe('complete');
+  expect(reopened.reviews(task.id)).toHaveLength(1);
+  expect(readFileSync(join(artifacts, 'review-snapshot.stdout'), 'utf8')).toBe(
+    raw,
+  );
+  expect(readFileSync(join(f.source, 'fixture.txt'), 'utf8')).toBe(
+    'uncommitted source work\n',
+  );
 });

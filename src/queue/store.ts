@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, lstatSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { Environment } from '../environment/types.js';
+import type { CleanupStage, Environment } from '../environment/types.js';
 import type { Overrides, Profile, Project } from './config.js';
 import { resolveProfile } from './config.js';
 import type { IssueSnapshot } from './github.js';
@@ -383,6 +383,29 @@ export class QueueStore {
       .prepare('SELECT payload FROM environments WHERE task_id=?')
       .get(id);
     return row ? (JSON.parse(String(row.payload)) as Environment) : null;
+  }
+  recordEnvironmentCleanup(id: string, stage: CleanupStage): void {
+    this.#transaction(() => {
+      const environment = this.environment(id);
+      if (!environment) throw new Error('No retained environment');
+      const next = {
+        runtime: 'filesystem',
+        filesystem: 'complete',
+        complete: null,
+      };
+      if (
+        (environment.cleanup ? next[environment.cleanup] : 'runtime') !== stage
+      )
+        throw new Error('Invalid environment cleanup stage');
+      environment.cleanup = stage;
+      this.#db
+        .prepare('UPDATE environments SET payload=? WHERE task_id=?')
+        .run(JSON.stringify(environment), id);
+      this.#event(id, 'environment-cleanup', {
+        stage,
+        owner: environment.owner,
+      });
+    });
   }
   environmentOwner(id: string): { attemptId: string; token: string } {
     const environment = this.environment(id);

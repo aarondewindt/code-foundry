@@ -22,6 +22,7 @@ import { DockerRuntime, reviewedImages } from '../src/environment/runtime.js';
 import { QueueStore } from '../src/queue/store.js';
 import type { Project } from '../src/queue/config.js';
 import type { IssueSnapshot } from '../src/queue/github.js';
+import { verifyIntake } from './integration/intake.js';
 import type { Environment } from '../src/environment/types.js';
 
 export async function runEnvironmentFixture(options: {
@@ -30,6 +31,7 @@ export async function runEnvironmentFixture(options: {
   verifyFailures?: boolean;
   executionFixture?: boolean;
   reviewFixture?: boolean;
+  reviewStageInstruction?: string;
   onReady?: (
     store: QueueStore,
     manager: EnvironmentManager,
@@ -129,6 +131,8 @@ export async function runEnvironmentFixture(options: {
       oomKilled: boolean;
       check?: string;
       exception?: string;
+      probeLine?: number;
+      dockerLogsUnavailable?: boolean;
     };
   } = {
     complete: false,
@@ -163,7 +167,7 @@ export async function runEnvironmentFixture(options: {
     }
   });
   try {
-    for (const number of options.reviewFixture ? [1] : [1, 2]) {
+    for (const number of [1, 2]) {
       const modelGateway = join(root, `model${number}`);
       const gateway = spawn(
         'python3',
@@ -188,7 +192,8 @@ export async function runEnvironmentFixture(options: {
         url: `https://github.com/synthetic/fixture/issues/${number}`,
         title: 'Explicit synthetic integration fixture',
         body: options.reviewFixture
-          ? 'Implement clamp and preserve clamp.test.mjs.\n\n- [ ] Clamp values to the inclusive bounds.\n- [ ] Document the boundary with an "inclusive bounds" source comment in clamp.mjs.'
+          ? 'Implement clamp and preserve clamp.test.mjs.\n\n- [ ] Clamp values to the inclusive bounds.\n- [ ] Document the boundary with an "inclusive bounds" source comment in clamp.mjs.' +
+            (options.reviewStageInstruction ?? '')
           : options.executionFixture
             ? 'Explicitly approved synthetic implementation ticket: implement named ESM clamp(value,min,max), returning min for values below min, max above max, and the unchanged value otherwise. Change only clamp.mjs and preserve clamp.test.mjs. No network, external services, GitHub operations or publication are authorized. This local fixture is not a GitHub issue admission.'
             : 'Synthetic verification, not a GitHub issue admission',
@@ -201,20 +206,32 @@ export async function runEnvironmentFixture(options: {
         dependencyLimitation: null,
         fetchedAt: new Date().toISOString(),
       };
-      const task = store.enqueue(
-        issue,
-        project,
-        'Operator explicitly invoked disposable integration verification',
-      );
       const manager = new EnvironmentManager(store, db, diagnosticRuntime);
-      const env = manager.prepare(task.id, issue, {
+      const config = {
         source,
         shared: join(root, 'shared'),
         modelGateway,
         workerImage: reviewedImages.worker,
         databaseImage: reviewedImages.database,
-      });
+      };
+      const intake =
+        options.reviewFixture && number === 1
+          ? verifyIntake(db, join(root, 'private'), issue, project, config)
+          : undefined;
+      const task =
+        intake?.task ??
+        store.enqueue(
+          issue,
+          project,
+          'Operator explicitly invoked disposable integration verification',
+        );
+      const env =
+        intake?.environment ?? manager.prepare(task.id, issue, config);
       if ('blocked' in env) throw new Error('Synthetic task blocked');
+      if (intake)
+        report.failureChecks.push(
+          'cli-open-blocker-refused-before-preparation',
+        );
       assert.equal(env.status, 'ready');
       assert.equal(git('-C', source, 'status', '--porcelain'), original);
       assert.equal(
@@ -235,7 +252,8 @@ export async function runEnvironmentFixture(options: {
       store = new QueueStore(db);
       assert.deepEqual(store.environment(task.id), env);
 
-      if (number === 1) first = { environment: env, issue };
+      if (number === 1)
+        first = { environment: env, issue: intake?.issue ?? issue };
       if (options.verifyFailures) {
         const manifest = join(root, `model${number}.gateway.json`);
         const originalManifest = readFileSync(manifest, 'utf8');
@@ -264,13 +282,11 @@ export async function runEnvironmentFixture(options: {
       );
     }
     const environments = store.list().map((t) => store.environment(t.id)!);
-    if (!options.reviewFixture) {
-      assert.notEqual(
-        environments[0]!.resources.databaseId,
-        environments[1]!.resources.databaseId,
-      );
-      assert.notEqual(environments[0]!.root, environments[1]!.root);
-    }
+    assert.notEqual(
+      environments[0]!.resources.databaseId,
+      environments[1]!.resources.databaseId,
+    );
+    assert.notEqual(environments[0]!.root, environments[1]!.root);
     if (first && options.onReady) {
       checking = first.environment;
       await options.onReady(
@@ -313,7 +329,7 @@ export async function runEnvironmentFixture(options: {
         // Docker logs can contain task data. Persist only fixed-format diagnostic identifiers.
         const logs = spawnSync('docker', ['logs', '--tail', '30', id], {
           encoding: 'utf8',
-          timeout: 3000,
+          timeout: 10000,
           maxBuffer: 32768,
           env: {
             PATH: process.env.PATH ?? '/usr/bin:/bin',
@@ -321,16 +337,17 @@ export async function runEnvironmentFixture(options: {
             LC_ALL: 'C',
           },
         });
-        const diagnostic = logs.stderr ?? '';
+        const diagnostic = [logs.stdout, logs.stderr].join('\n');
         const check =
           /^RuntimeError: Readiness check failed: ([a-zA-Z]+)(?::[^\n]*)?$/m.exec(
             diagnostic,
           )?.[1];
         const exception =
-          /^(TimeoutExpired|TimeoutError|ConnectionResetError|FileNotFoundError|PermissionError|JSONDecodeError|OSError):/m.exec(
+          /^(?:[a-z_]+\.)*(TimeoutExpired|CalledProcessError|TimeoutError|ConnectionResetError|ConnectionRefusedError|FileNotFoundError|PermissionError|JSONDecodeError|OSError|RuntimeError|ValueError|KeyError|RemoteDisconnected):/m.exec(
             diagnostic,
-          )?.[1] ??
-          /^subprocess\.(TimeoutExpired|CalledProcessError):/m.exec(
+          )?.[1];
+        const probeLine =
+          /File "<string>", line ([1-9][0-9]{0,3}), in <module>/.exec(
             diagnostic,
           )?.[1];
         report.readinessFailure = {
@@ -338,6 +355,8 @@ export async function runEnvironmentFixture(options: {
           oomKilled: oomKilled === 'true',
           ...(check ? { check } : {}),
           ...(exception ? { exception } : {}),
+          ...(probeLine ? { probeLine: Number(probeLine) } : {}),
+          ...(logs.status !== 0 ? { dockerLogsUnavailable: true } : {}),
         };
       } catch {
         // Preserve the original preparation failure if inspection also fails.

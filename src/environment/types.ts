@@ -5,7 +5,10 @@ export interface EnvironmentConfig {
   workerImage: string;
   databaseImage: string;
 }
+export type CleanupStage = 'runtime' | 'filesystem' | 'complete';
+
 export interface Environment {
+  cleanup?: CleanupStage;
   taskId: string;
   attemptId: string;
   owner: string;

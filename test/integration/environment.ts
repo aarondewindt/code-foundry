@@ -1,3 +1,4 @@
+import { cleanupEnvironment } from '../../src/environment/retention.js';
 import { verifyReviewCorrection } from './review.js';
 /** Disposable VM only: real OpenCode with scripted responses, no host model. */
 import { strict as assert } from 'node:assert';
@@ -21,7 +22,8 @@ assert.equal(
   'code-foundry-disposable-v1',
 );
 assert.equal(process.cwd(), '/home/cf/code-foundry');
-const reviewFixture = process.env.CF_REVIEW_FIXTURE === '1';
+const cleanupOnly = process.env.CF_REVIEW_FIXTURE === 'cleanup';
+const reviewFixture = process.env.CF_REVIEW_FIXTURE === '1' || cleanupOnly;
 for (const image of Object.values(reviewedImages)) {
   const result = spawnSync(
     'docker',
@@ -80,10 +82,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
    messages=value['messages']
    last_user=max(i for i,m in enumerate(messages) if m['role']=='user' and any(marker in json.dumps(m) for marker in ('Implement only the approved ticket','Repair only the recoverable','Apply only the explicitly authorized local code corrections')))
    correction='Apply only the explicitly authorized local code corrections' in json.dumps(messages[last_user])
-   review_fixture=${reviewFixture ? 'True' : 'False'}
    repair='Repair only the recoverable' in json.dumps(messages[last_user])
    completed=any(m['role']=='tool' for m in messages[last_user+1:])
-   implementation='export const clamp = (value,min,max) => Math.min(max,Math.max(min,value));' if repair or review_fixture else 'export const clamp = (value) => value;'
+   implementation='export const clamp = (value,min,max) => Math.min(max,Math.max(min,value));' if repair or correction or ${cleanupOnly ? 'True' : 'False'} else 'export const clamp = (value) => value;'
    if correction:
     implementation='// inclusive bounds\\n'+implementation
    command='python3 -c '+__import__('shlex').quote('from pathlib import Path; Path("clamp.mjs").write_text('+repr(implementation)+')')
@@ -140,9 +141,33 @@ try {
         );
         manager.check(environment);
         assert.equal(existsSync(importMarker), false);
-        if (reviewFixture) {
-          await verifyReviewCorrection(store, manager, environment, issue);
-          assert.equal(existsSync(importMarker), false);
+        if (cleanupOnly) {
+          const initial = (await new ExecutionController(
+            store,
+            manager,
+          ).execute(environment.taskId, issue)) as {
+            execution: ExecutionRecord;
+          };
+          const review = await verifyReviewCorrection(
+            store,
+            manager,
+            environment,
+            issue,
+            initial.execution,
+          );
+          writeFileSync(
+            '/home/cf/execution-report.json',
+            JSON.stringify(
+              {
+                scope:
+                  'Focused live Docker cleanup with the pinned OpenCode binary and scripted model responses',
+                review,
+              },
+              null,
+              2,
+            ),
+            { mode: 0o600 },
+          );
           return;
         }
         const child = spawn(
@@ -169,6 +194,11 @@ try {
         let interrupted: ExecutionRecord;
         try {
           assert.equal(restarted.get(environment.taskId).status, 'running');
+          if (reviewFixture)
+            assert.throws(
+              () => cleanupEnvironment(manager, environment.taskId),
+              /independently accepted/,
+            );
           interrupted = restarted.activeExecution(environment.taskId)
             ?.payload as ExecutionRecord;
           assert.equal(interrupted.stage, 'coding-0');
@@ -285,11 +315,25 @@ try {
             'utf8',
           ).includes('boundary-denied'),
         );
+        const implementation = readFileSync(
+          `${environment.worktree}/clamp.mjs`,
+          'utf8',
+        );
+        const review = reviewFixture
+          ? await verifyReviewCorrection(
+              store,
+              manager,
+              environment,
+              issue,
+              result.execution,
+            )
+          : undefined;
         writeFileSync(
           '/home/cf/execution-report.json',
           JSON.stringify(
             {
               ...result.execution,
+              review,
               testFilePreserved: true,
               takeoverStoppedWorkers: true,
               supervisorKilledDuringCoding: true,
@@ -298,10 +342,7 @@ try {
               interruptedSessionContinued: true,
               resumedNativeSessionAfterManualEdit: true,
               taskControlledStartupModuleIgnored: true,
-              implementation: readFileSync(
-                `${environment.worktree}/clamp.mjs`,
-                'utf8',
-              ),
+              implementation,
               baselinePatch: readFileSync(
                 `${result.execution.artifacts}/baseline-diff.stdout`,
                 'utf8',
@@ -318,7 +359,7 @@ try {
           ),
           { mode: 0o600 },
         );
-      } catch {
+      } catch (error) {
         const attempts = store.attempts(environment.taskId) as { id: string }[];
         const execution = store.execution(
           attempts.at(-1)!.id,
@@ -343,8 +384,12 @@ try {
           JSON.stringify({
             execution,
             logs,
-            failure: 'Synthetic OpenCode controller integration failed',
+            failure:
+              error instanceof Error
+                ? error.message
+                : 'Synthetic OpenCode controller integration failed',
           }),
+          { cause: error },
         );
       }
     },
