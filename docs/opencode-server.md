@@ -104,8 +104,7 @@ test -n "$code" && test "$code" != undefined &&
 For another project on the same host, use a distinct host port and profile
 volume, then use a distinct local tunnel port on the laptop. Upstream Desktop
 documents session navigation and an automation view across connected servers.
-Verify adding and switching two independent servers, session visibility and GUI
-interruption in #20. [OpenCode changelog](https://opencode.ai/changelog)
+See the [remote verification guide](opencode-remote-verification.md) for two-server Web results and the Desktop and bastion checklist. [OpenCode changelog](https://opencode.ai/changelog)
 
 ## Attach terminal and programmatic clients
 
@@ -171,8 +170,7 @@ automation as the scheduler. [OpenCode automation release notes](https://opencod
 
 The [#16 workflow](single-ticket.md) exposes native commands and attaches
 planning, implementation, correction and fresh review to the same project
-server while preserving validation and commit gates. #20 covers the native Desktop
-hands-on checks, SSH, multiple servers, remote interruption and lifecycle.
+server while preserving validation and commit gates. See [#20 lifecycle evidence](opencode-remote-verification.md) for reconnect, interruption and restart behavior.
 
 ## Observed in the existing devcontainer
 
