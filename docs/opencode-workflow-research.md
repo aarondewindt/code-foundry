@@ -2,6 +2,8 @@
 
 Reviewed on 2026-12-06 for [#14](https://github.com/aarondewindt/code-foundry/issues/14).
 
+The [server-first follow-up](opencode-server.md) records the current architecture and live server verification. The phase notes below describe the original #14 evaluation.
+
 ## Version and tools
 
 Pin **OpenCode 2.4.5** via `@opencode/cli@2.4.5`. The workspace had V1 **1.19.5** installed and npm still listed **1.19.6** under the V1 package `opencode-ai`. V2 2.4.5 was the latest GitHub release checked and passed supervised local tool use and session continuation. V2's native Ollama discovery replaces the V1 custom provider adapter and alias. The historical V1 profile remains a rollback reference. V2 changes the permission schema and service lifecycle, so use fresh profile data for initial adoption. [Release](https://github.com/anomalyco/opencode/releases/tag/v2.4.5) · [Install](https://opencode.ai/docs/) · [V1 migration](https://opencode.ai/docs/migrate-v1/)

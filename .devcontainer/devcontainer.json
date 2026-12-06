@@ -4,10 +4,14 @@
   "remoteUser": "node",
   "updateRemoteUserUID": true,
   "init": true,
-  "runArgs": ["--add-host=host.docker.internal:host-gateway"],
+  "runArgs": [
+    "--add-host=host.docker.internal:host-gateway",
+    "--publish=127.0.0.1:4096:4096"
+  ],
   "containerEnv": { "OLLAMA_HOST": "http://host.docker.internal:11434" },
   "mounts": [
-    "source=${localEnv:HOME}/.code-foundry-codex,target=/home/node/.codex,type=bind"
+    "source=${localEnv:HOME}/.code-foundry-codex,target=/home/node/.codex,type=bind",
+    "source=code-foundry-opencode,target=/home/node/.code-foundry-server,type=volume"
   ],
   "customizations": {
     "vscode": {

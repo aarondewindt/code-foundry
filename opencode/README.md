@@ -3,6 +3,7 @@
 This profile uses OpenCode **2.4.5**, native Ollama discovery and no workflow plugins. OpenCode reads the shared `opencode.jsonc` as user-level configuration. Run it from the target checkout so its own `AGENTS.md`, `opencode.jsonc` and `.opencode/` apply. Project configuration can override the default model and set tool permissions. The user-level provider policy permits only the Ollama provider. [OpenCode configuration](https://opencode.ai/docs/config/) · [Policy precedence](https://opencode.ai/docs/policies/#precedence)
 
 - `agents/`, `commands/` and `skills/` are locations for shared assets. The baseline uses the built-in Build agent.
+- The [single-ticket workflow](../docs/single-ticket.md) provides native `/foundry-implement`, `/foundry-plan` and `/foundry-review` commands, built-in Plan and Build, a read-only reviewer and the pinned TDD skill.
 - See the [disposable project](../examples/README.md) for a live test with project-level model and permission settings.
 
 ## Install and activate
@@ -17,21 +18,26 @@ mkdir -p "$CODE_FOUNDRY_PROFILE/config"
 ln -sT "$(pwd -P)/opencode" "$CODE_FOUNDRY_PROFILE/config/opencode"
 ```
 
-Define this shell function in each shell where you want the profile. The subshell scopes the configuration, data, cache and state paths to each invocation. `--standalone` starts a private OpenCode service for the invocation. Run ordinary `opencode` for your normal profile.
+Define these shell functions where you want to use the profile. The subshell scopes the configuration, data, cache and state paths to each invocation. The [server setup](../docs/opencode-server.md) uses `foundry_profile` to launch a persistent server. `foundry_opencode` starts a private server for a standalone invocation.
 
 ```bash
-foundry_opencode() (
+foundry_profile() (
   profile=${CODE_FOUNDRY_PROFILE:-"$HOME/.local/share/code-foundry"}
   test -r "$profile/config/opencode/opencode.jsonc" || {
     printf 'Missing Code Foundry profile at %s\n' "$profile" >&2
     exit 1
   }
+  export GH_CONFIG_DIR=${GH_CONFIG_DIR:-"${XDG_CONFIG_HOME:-$HOME/.config}/gh"}
   export XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data"
   export XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state"
   export OLLAMA_HOST=${OLLAMA_HOST:-http://127.0.0.1:11434}
   export CODE_FOUNDRY_MODEL=${CODE_FOUNDRY_MODEL:-ollama/gpt-oss:20b}
-  opencode --standalone "$@"
+  "$@"
 )
+
+foundry_opencode() {
+  foundry_profile opencode --standalone "$@"
+}
 ```
 
 From an approved target checkout, use `foundry_opencode mini` for the terminal UI or `foundry_opencode run --format json 'Your task'` for a headless run. Use `run --session <id>` to continue a known session. Inspect the JSON stream for failed tool calls and validate the changes separately. A zero CLI exit can accompany a tool denial.
