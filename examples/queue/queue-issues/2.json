@@ -1,0 +1,6 @@
+{
+  "number": 2,
+  "title": "Allow callers to choose a greeting prefix",
+  "labels": ["approved", "priority:low"],
+  "body": "Add an optional second parameter prefix to greet(name) in greet.mjs. When omitted it defaults to Hello. For greet('Ada', 'Welcome') return exactly Welcome, Ada! Keep the existing default behavior. Add a public test for the explicit prefix. Change only greet.mjs and greet.test.mjs."
+}

@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ticket, unresolved } from './issues.mjs';
 
 const [mode, reference, validationArgument, ...extra] = process.argv.slice(2);
 const validation = validationArgument ?? process.env.CODE_FOUNDRY_VALIDATION;
@@ -32,43 +33,6 @@ function checked(command, args, options) {
 }
 
 const git = (...args) => checked('git', args);
-const api = (path) => JSON.parse(checked('gh', ['api', '--hostname', 'github.com', path]));
-function pages(path) {
-  const output = checked('gh', ['api', '--hostname', 'github.com', '--paginate', '--jq', '.[] | @json', path]);
-  return output ? output.split('\n').map((line) => JSON.parse(line)) : [];
-}
-
-function ticket(ref) {
-  if (ref.startsWith('file:')) {
-    const fixture = JSON.parse(readFileSync(ref.slice(5), 'utf8'));
-    if (!Number.isSafeInteger(fixture.number) || fixture.number < 1 ||
-        typeof fixture.title !== 'string' || typeof fixture.body !== 'string') {
-      throw new Error('Invalid local ticket fixture');
-    }
-    return { ...fixture, ref, blockers: [], state: 'open' };
-  }
-
-  const match = /^(?:https:\/\/github\.com\/)?([\w.-]+\/[\w.-]+)(?:#|\/issues\/)([1-9]\d*)$/.exec(ref);
-  if (!match) throw new Error('Use owner/repo#number or a GitHub issue URL');
-  const [, repo, number] = match;
-  const path = `repos/${repo}/issues/${number}`;
-  const issue = api(path);
-  if (issue.pull_request) throw new Error('The reference identifies a pull request');
-  const comments = pages(`${path}/comments`).map(({ user, body }) => ({ author: user?.login, body }));
-  const blockers = pages(`${path}/dependencies/blocked_by`);
-  const declared = (issue.body ?? '').split(/^#{1,6}\s+Blocked by\s*$/im)[1]?.split(/^#{1,6}\s/m)[0];
-  if (declared && !/^\s*none\b/i.test(declared)) {
-    const links = [...declared.matchAll(/(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|([\w.-]+\/[\w.-]+)?#)([1-9]\d*)/g)];
-    for (const [, urlRepo, shortRepo, blocker] of links) {
-      blockers.push(api(`repos/${urlRepo ?? shortRepo ?? repo}/issues/${blocker}`));
-    }
-    if (!links.length) blockers.push({ state: 'unknown', html_url: declared.trim() });
-  }
-  return { ref: issue.html_url, number: issue.number, title: issue.title,
-    body: issue.body, state: issue.state, comments,
-    blockers: blockers.map(({ state, state_reason, html_url }) => ({ state, reason: state_reason, url: html_url })) };
-}
-
 function ask(role, prompt, session) {
   const model = process.env[`CODE_FOUNDRY_${role.toUpperCase()}_MODEL`] ?? modelEnv.CODE_FOUNDRY_MODEL;
   if (!/^ollama\/[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error(`Invalid local model for ${role}`);
@@ -158,8 +122,14 @@ function execute() {
   }
   const issue = reference && ticket(reference);
   report.issue = issue?.ref ?? null;
-  if (issue?.blockers.some(({ state, reason }) => state !== 'closed' || reason === 'not_planned')) {
-    throw new Error(`Unresolved dependencies: ${JSON.stringify(issue.blockers)}`);
+  if (issue && unresolved(issue).length) {
+    throw new Error(`Unresolved dependencies: ${JSON.stringify(unresolved(issue))}`);
+  }
+  const approval = process.env.CODE_FOUNDRY_REQUIRED_LABEL;
+  const excluded = process.env.CODE_FOUNDRY_EXCLUDE_LABELS?.split(',') ?? [];
+  if (mode === 'implement' && approval &&
+      (!issue.labels?.includes(approval) || issue.labels.some((label) => excluded.includes(label)))) {
+    throw new Error('Issue no longer meets the queue approval policy');
   }
   if (mode === 'implement' && issue.state !== 'open') throw new Error('Implementation requires an open issue');
 

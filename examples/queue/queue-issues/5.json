@@ -1,0 +1,6 @@
+{
+  "number": 5,
+  "title": "Legacy fixture",
+  "labels": ["approved", "legacy"],
+  "body": "An excluded issue."
+}

@@ -1,0 +1,6 @@
+{
+  "number": 1,
+  "title": "Handle blank names in greetings",
+  "labels": ["approved", "priority:high"],
+  "body": "Update greet(name) in greet.mjs to trim leading and trailing whitespace from string names. When the trimmed result is empty, return exactly Hello, stranger! Preserve current behavior for non-string inputs and ordinary names. Add public tests for a padded string and a whitespace-only string. Change only greet.mjs and greet.test.mjs."
+}

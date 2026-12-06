@@ -24,6 +24,7 @@ Follow the [persistent server setup](docs/opencode-server.md) for Desktop, Web, 
 
 - [`opencode/`](opencode/README.md) contains the shared configuration layout for agents, commands and skills.
 - [`scripts/ticket.mjs`](docs/single-ticket.md) runs one explicitly approved ticket through OpenCode, validation, independent review and a local commit.
+- [`scripts/queue.mjs`](docs/issue-queue.md) runs approved issues sequentially on the project server.
 - [`examples/`](examples/README.md) shows where project-specific instructions and overrides belong.
 - [`docs/history/`](docs/history/opencode-v1.md) preserves local Ollama experiment evidence. The `legacy` branch contains the previous application and its full history.
 

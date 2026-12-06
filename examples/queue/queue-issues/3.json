@@ -1,0 +1,7 @@
+{
+  "number": 3,
+  "title": "Wait for the greeting prerequisite",
+  "labels": ["approved", "priority:medium"],
+  "blockers": [{ "number": 1, "state": "closed", "reason": "completed" }],
+  "body": "This fixture must wait until the local ticket/1 commit is integrated into the base branch."
+}
