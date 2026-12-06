@@ -1,0 +1,10 @@
+{
+  "providers": {"ollama":{"settings":{"baseURL":"{env:OLLAMA_HOST}/v1"}}},
+  "model":"ollama/gpt-oss:20b",
+  "permissions":[
+    {"action":"*","resource":"*","effect":"deny"},
+    {"action":"read","resource":"*","effect":"allow"},
+    {"action":"skill","resource":"smoke-marker","effect":"allow"},
+    {"action":"shell","resource":"node --test smoke.test.mjs","effect":"allow"}
+  ]
+}
