@@ -89,9 +89,7 @@ unverified.
    sessions. Use separate browser profiles for Web if both ports share the
    same hostname and their authentication cookies interfere.
 
-The operator confirmed that the laptop can connect to the Ubuntu desktop
-through the bastion. OpenCode port forwarding and Desktop pairing over that
-connection, tunnel disconnect and reconnect during a run, Desktop server
-switching, and volume retention across container recreation still need host
-verification. This workspace has no container engine or access to the user's
-host or bastion.
+The operator confirmed that the laptop can reach the Ubuntu desktop through
+the bastion and reported that all host acceptance steps worked. This is
+operator-reported host verification. The in-container observations above were
+verified separately.

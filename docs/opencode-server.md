@@ -77,17 +77,26 @@ ssh -N -o ExitOnForwardFailure=yes -J bastion \
   -L 127.0.0.1:14096:127.0.0.1:4096 ubuntu-desktop
 ```
 
-Generate a fresh pairing link for each client. Run this in the devcontainer
-with the same `OPENCODE_PASSWORD` as the server. Set `client_url` to
+Generate a fresh pairing link for each client. Run this on the Ubuntu host
+after port 4096 is published, or inside the devcontainer. The command uses
+curl and standard Ubuntu shell tools. If `OPENCODE_PASSWORD` is unset, enter
+the server password when prompted. Set `client_url` to
 `http://127.0.0.1:14096` when pasting the link on the tunneled laptop.
 
 ```bash
 client_url=http://127.0.0.1:4096
-code=$(curl --fail --silent --show-error -u "opencode:$OPENCODE_PASSWORD" \
-  -X POST http://127.0.0.1:4096/api/pair |
-  node -p 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).code')
-test -n "$code" && test "$code" != undefined &&
+(
+  response=$(curl --fail --silent --show-error \
+    --user "opencode${OPENCODE_PASSWORD:+:$OPENCODE_PASSWORD}" \
+    -X POST http://127.0.0.1:4096/api/pair) || exit 1
+  code=$(printf '%s\n' "$response" |
+    sed -nE 's/.*"code"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)".*/\1/p')
+  if [ -z "$code" ]; then
+    printf 'OpenCode did not return a pairing code.\n' >&2
+    exit 1
+  fi
   printf '%s/auth/connect/%s\n' "$client_url" "$code"
+)
 ```
 
 - **Desktop:** Install the official Desktop build from the
