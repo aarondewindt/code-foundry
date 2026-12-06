@@ -5,5 +5,13 @@
   "updateRemoteUserUID": true,
   "init": true,
   "runArgs": ["--add-host=host.docker.internal:host-gateway"],
-  "containerEnv": { "OLLAMA_HOST": "http://host.docker.internal:11434" }
+  "containerEnv": { "OLLAMA_HOST": "http://host.docker.internal:11434" },
+  "mounts": [
+    "source=${localEnv:HOME}/.code-foundry-codex,target=/home/node/.codex,type=bind"
+  ],
+  "customizations": {
+    "vscode": {
+      "extensions": ["openai.chatgpt"]
+    }
+  }
 }
